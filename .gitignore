@@ -1,0 +1,120 @@
+# ============================================================
+# Terraform - directorios de trabajo y temporales
+# ============================================================
+# Terraform descarga providers, plugins y módulos aquí.
+# No debe subirse al repositorio.
+.terraform/
+**/.terraform/
+
+# Archivos de lock de providers se suelen versionar.
+# Se recomienda NO ignorarlos para mantener versiones consistentes.
+# .terraform.lock.hcl
+
+# Estado de Terraform (contiene metadata y recursos reales).
+# Nunca debe publicarse porque puede exponer información sensible.
+*.tfstate
+*.tfstate.*
+terraform.tfstate
+terraform.tfstate.*
+
+# Planes de Terraform generados localmente.
+# Sirven para previsualizar cambios antes de aplicar, pero no deben dejarse en Git.
+*.tfplan
+tfplan
+tfplan.json
+*.plan
+plan.out
+
+# Archivos de override locales que pueden anular configuración real.
+# Se usan para pruebas locales, no para commit.
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Logs de crash de Terraform.
+crash.log
+crash.*.log
+
+# Archivos de backend local o de caché.
+.terraformrc
+terraform.rc
+
+# ============================================================
+# Variables y secretos
+# ============================================================
+# Archivos .tfvars suelen contener secrets, endpoints, claves y valores reales.
+# Se debe ignorar para no exponer credenciales.
+*.tfvars
+*.tfvars.json
+terraform.tfvars
+terraform.tfvars.json
+
+# Archivos de ejemplo sí deben versionarse.
+# Ejemplo: terraform.tfvars.example
+# Esto permite que otros desarrolladores copien la estructura sin secretos.
+# No se ignora.
+
+# Archivos de entorno con credenciales.
+.env
+.env.*
+*.env
+*.env.*
+
+# Certificados y claves privadas.
+# Muy importantes en Azure/AWS/GCP si usas SSH, certificados, claves de servicio.
+*.pem
+*.key
+*.crt
+*.cer
+*.pfx
+*.jks
+*.p12
+
+# ============================================================
+# Conftest / Rego / políticas y artefactos de validación
+# ============================================================
+# Salidas JSON generadas por `terraform show -json` o por Conftest.
+# Son artefactos de validación temporales, no de código fuente.
+conftest-report.json
+policy-report.json
+report.json
+*.report.json
+
+# Archivos JSON generados durante pruebas o análisis.
+# Si no son parte del código fuente, normalmente no deberían versionarse.
+*.json
+
+# Nota importante:
+# No ignores los archivos `.rego`, porque son políticas fuente que sí deben estar en Git.
+# Ejemplo: policy/*.rego
+
+# ============================================================
+# Git / editor / sistema operativo
+# ============================================================
+# Archivos de editor local (VS Code, JetBrains, etc.).
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Archivos del sistema operativo.
+.DS_Store
+Thumbs.db
+
+# Archivos de backup.
+*.bak
+*.orig
+
+# ============================================================
+# Extras recomendados para proyectos cloud
+# ============================================================
+# Credenciales de proveedores en formato local o temporal.
+azure-credentials.json
+gcloud-service-account.json
+aws-credentials
+*.credentials
+
+# Archivos de configuración local de autenticación del proveedor.
+*.profile

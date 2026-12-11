@@ -1,0 +1,499 @@
+openapi: 3.0.3
+info:
+  title: RutaExpress Orders API
+  description: |
+    API para gestión de pedidos en la plataforma logística RutaExpress.
+    
+    ## Autenticación
+    - **Subscription Key** (mock): Header `Ocp-Apim-Subscription-Key`
+    - **OAuth2.0** (producción): Bearer token de Entra ID
+    
+    ## Rate Limits
+    - 100 requests/minuto por subscription
+    - 429 Too Many Requests si se excede
+    
+    ## Errores
+    Todos los errores siguen RFC 9457 (Problem Details)
+    
+  version: 1.0.0
+  contact:
+    name: RutaExpress Architecture Team
+    email: arquitectura@rutaexpress.com
+
+servers:
+  - url: https://pada-apim-{suffix}.azure-api.net/api/v1
+    description: Azure API Management (Development)
+    variables:
+      suffix:
+        default: abc123
+        description: Sufijo único generado por Terraform
+
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /orders:
+    post:
+      summary: Crear nuevo pedido
+      description: |
+        Recibe un pedido de un cliente y lo encola para procesamiento.
+        
+        ## Validaciones
+        - SKU debe existir en catálogo
+        - Dirección debe ser válida
+        - Deduplicación automática (24h window)
+        
+        ## Flujo
+        1. Validación RF-01
+        2. Deduplicación (Redis)
+        3. Clasificación por SLA
+        4. Encolado en Service Bus
+        
+      operationId: createOrder
+      tags:
+        - Orders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+            examples:
+              highPriority:
+                summary: Pedido de alta prioridad
+                value:
+                  orderId: "ORD-2026-00001"
+                  customerId: "CLIENTE-MARKETPLACE-001"
+                  sla: "high"
+                  deliveryAddress:
+                    street: "Av. Javier Prado 1234"
+                    district: "San Isidro"
+                    city: "Lima"
+                    zipCode: "15036"
+                  items:
+                    - sku: "PROD-001"
+                      name: "Paracetamol 500mg x 100"
+                      quantity: 2
+                      unitPrice: 25.50
+              normalPriority:
+                summary: Pedido prioridad normal
+                value:
+                  orderId: "ORD-2026-00002"
+                  customerId: "CLIENTE-RETAIL-002"
+                  sla: "normal"
+                  deliveryAddress:
+                    street: "Jr. Lampa 450"
+                    district: "Cercado"
+                    city: "Lima"
+                    zipCode: "15001"
+                  items:
+                    - sku: "PROD-010"
+                      name: "Ibuprofeno 400mg"
+                      quantity: 1
+                      unitPrice: 18.50
+      
+      responses:
+        '201':
+          description: Pedido creado exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateOrderResponse'
+              example:
+                trackingId: "TRK-A1B2C3D4E5F6"
+                orderId: "ORD-2026-00001"
+                status: "RECEIVED"
+                message: "Order received and queued for processing"
+                estimatedDelivery: "2026-11-22T14:00:00Z"
+        
+        '400':
+          description: Validación fallida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                type: "https://api.rutaexpress.com/errors/validation-failed"
+                title: "Validation Failed"
+                status: 400
+                detail: "SKU PROD-999 not found in catalog"
+                instance: "/api/v1/orders"
+        
+        '409':
+          description: Pedido duplicado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                type: "https://api.rutaexpress.com/errors/order-duplicate"
+                title: "Pedido Duplicado"
+                status: 409
+                detail: "El pedido con orderId 'ORD-2026-00001' ya fue procesado"
+                instance: "/api/v1/orders"
+                existingTrackingId: "TRK-A1B2C3D4E5F6"
+        
+        '429':
+          description: Rate limit excedido
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Segundos a esperar antes de reintentar
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                type: "https://api.rutaexpress.com/errors/rate-limit-exceeded"
+                title: "Too Many Requests"
+                status: 429
+                detail: "Rate limit of 100 requests/minute exceeded"
+                instance: "/api/v1/orders"
+        
+        '503':
+          description: Servicio no disponible (Circuit Breaker abierto)
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Segundos a esperar antes de reintentar
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                type: "https://api.rutaexpress.com/errors/circuit-open"
+                title: "Service Temporarily Unavailable"
+                status: 503
+                detail: "Circuit breaker is OPEN due to downstream service failures"
+                instance: "/api/v1/orders"
+                retryAfter: 300
+    
+    get:
+      summary: Listar pedidos
+      description: |
+        Retorna lista de pedidos con paginación por cursor.
+        
+        ## Paginación
+        - `limit`: Máximo 100 registros por página
+        - `cursor`: Token opaco para siguiente página
+        
+      operationId: listOrders
+      tags:
+        - Orders
+      parameters:
+        - name: customerId
+          in: query
+          description: Filtrar por cliente
+          schema:
+            type: string
+            example: "CLIENTE-001"
+        - name: status
+          in: query
+          description: Filtrar por estado
+          schema:
+            type: string
+            enum: [RECEIVED, IN_PICKING, IN_TRANSIT, DELIVERED, CANCELLED]
+        - name: limit
+          in: query
+          description: Número de registros por página
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: Cursor para paginación (opaco)
+          schema:
+            type: string
+            example: "eyJpZCI6MTAwfQ=="
+      
+      responses:
+        '200':
+          description: Lista de pedidos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OrderSummary'
+                  pagination:
+                    type: object
+                    properties:
+                      nextCursor:
+                        type: string
+                        nullable: true
+                      hasMore:
+                        type: boolean
+              example:
+                data:
+                  - orderId: "ORD-2026-00001"
+                    trackingId: "TRK-A1B2C3D4E5F6"
+                    status: "IN_TRANSIT"
+                    createdAt: "2026-11-21T08:30:00Z"
+                  - orderId: "ORD-2026-00002"
+                    trackingId: "TRK-B2C3D4E5F6G7"
+                    status: "DELIVERED"
+                    createdAt: "2026-11-20T10:15:00Z"
+                pagination:
+                  nextCursor: "eyJpZCI6MjAwfQ=="
+                  hasMore: true
+
+  /orders/{orderId}:
+    get:
+      summary: Consultar estado de pedido
+      description: |
+        Retorna el estado actual y timeline completo de un pedido.
+        
+        ## Timeline
+        Incluye todos los eventos desde recepción hasta entrega.
+        
+      operationId: getOrderStatus
+      tags:
+        - Orders
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          description: ID del pedido
+          schema:
+            type: string
+            example: "ORD-2026-00001"
+      
+      responses:
+        '200':
+          description: Estado del pedido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderDetails'
+              example:
+                orderId: "ORD-2026-00001"
+                trackingId: "TRK-A1B2C3D4E5F6"
+                customerId: "CLIENTE-001"
+                status: "IN_TRANSIT"
+                slaLevel: "high"
+                createdAt: "2026-11-21T08:30:00Z"
+                estimatedDelivery: "2026-11-21T16:00:00Z"
+                timeline:
+                  - timestamp: "2026-11-21T08:30:00Z"
+                    event: "PedidoRecibido"
+                    source: "api-ingesta"
+                  - timestamp: "2026-11-21T09:15:00Z"
+                    event: "PickingCompletado"
+                    source: "wms"
+                  - timestamp: "2026-11-21T14:30:00Z"
+                    event: "EnTransito"
+                    source: "app-conductores"
+                    metadata:
+                      vehiculo: "VEH-1234"
+                      conductor: "Juan Pérez"
+        
+        '404':
+          description: Pedido no encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                type: "https://api.rutaexpress.com/errors/order-not-found"
+                title: "Order Not Found"
+                status: 404
+                detail: "Order with ID 'ORD-2026-99999' does not exist"
+                instance: "/api/v1/orders/ORD-2026-99999"
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: Ocp-Apim-Subscription-Key
+      description: Subscription key de Azure API Management
+
+  schemas:
+    CreateOrderRequest:
+      type: object
+      required:
+        - orderId
+        - customerId
+        - deliveryAddress
+        - items
+      properties:
+        orderId:
+          type: string
+          description: ID único del pedido (generado por cliente)
+          example: "ORD-2026-00001"
+        customerId:
+          type: string
+          description: ID del cliente
+          example: "CLIENTE-001"
+        sla:
+          type: string
+          enum: [high, normal, low]
+          default: normal
+          description: Nivel de servicio requerido
+        deliveryAddress:
+          $ref: '#/components/schemas/Address'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/OrderItem'
+    
+    CreateOrderResponse:
+      type: object
+      properties:
+        trackingId:
+          type: string
+          description: ID de tracking generado por el sistema
+          example: "TRK-A1B2C3D4E5F6"
+        orderId:
+          type: string
+          example: "ORD-2026-00001"
+        status:
+          type: string
+          enum: [RECEIVED]
+          example: "RECEIVED"
+        message:
+          type: string
+          example: "Order received and queued for processing"
+        estimatedDelivery:
+          type: string
+          format: date-time
+          example: "2026-11-22T14:00:00Z"
+    
+    OrderSummary:
+      type: object
+      properties:
+        orderId:
+          type: string
+        trackingId:
+          type: string
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    
+    OrderDetails:
+      type: object
+      properties:
+        orderId:
+          type: string
+        trackingId:
+          type: string
+        customerId:
+          type: string
+        status:
+          type: string
+        slaLevel:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        estimatedDelivery:
+          type: string
+          format: date-time
+        timeline:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimelineEvent'
+    
+    TimelineEvent:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        event:
+          type: string
+        source:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+    
+    Address:
+      type: object
+      required:
+        - street
+        - district
+        - city
+      properties:
+        street:
+          type: string
+          example: "Av. Javier Prado 1234"
+        district:
+          type: string
+          example: "San Isidro"
+        city:
+          type: string
+          example: "Lima"
+        zipCode:
+          type: string
+          example: "15036"
+    
+    OrderItem:
+      type: object
+      required:
+        - sku
+        - quantity
+      properties:
+        sku:
+          type: string
+          example: "PROD-001"
+        name:
+          type: string
+          example: "Paracetamol 500mg x 100"
+        quantity:
+          type: integer
+          minimum: 1
+          example: 2
+        unitPrice:
+          type: number
+          format: double
+          example: 25.50
+    
+    ProblemDetails:
+      type: object
+      description: RFC 9457 - Problem Details for HTTP APIs
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI que identifica el tipo de problema
+          example: "https://api.rutaexpress.com/errors/validation-failed"
+        title:
+          type: string
+          description: Resumen legible del problema
+          example: "Validation Failed"
+        status:
+          type: integer
+          description: Código de estado HTTP
+          example: 400
+        detail:
+          type: string
+          description: Explicación detallada del problema
+          example: "SKU PROD-999 not found in catalog"
+        instance:
+          type: string
+          description: URI de la request que causó el problema
+          example: "/api/v1/orders"
+        timestamp:
+          type: string
+          format: date-time
+          description: Timestamp del error
+
+tags:
+  - name: Orders
+    description: Gestión de pedidos

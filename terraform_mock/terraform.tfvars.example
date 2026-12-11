@@ -1,0 +1,152 @@
+# ============================================
+# Terraform Variables - Environment Configurations
+# ============================================
+# Copiar a terraform.tfvars y ajustar según ambiente
+
+# ============================================
+# CONFIGURACIÓN DESARROLLO (DEFAULT)
+# ============================================
+
+subscription_id     = "dae9efe2-426a-42a6-bc31-f93b033c296f"
+resource_group_name = "rg-prg-arq-multinube"
+location            = "eastus2"
+prefix              = "pada"
+environment         = "dev"
+
+# Tags obligatorios (Policy as Code)
+tags = {
+  Project            = "RutaExpress-TO-BE-Mock"
+  Environment        = "Development"
+  ManagedBy          = "Terraform"
+  Owner              = "Architecture-Team"
+  CostCenter         = "CC-LOG-001"
+  DataClassification = "Internal"
+}
+
+# Networking
+vnet_address_space = ["10.0.0.0/16"]
+
+# AKS - Dev (límite: 3 nodos por policy)
+aks_node_count = 2
+aks_node_size  = "Standard_D2s_v3"
+
+# Service Bus - Standard suficiente para dev
+servicebus_sku = "Standard"
+
+# Redis - Basic para dev
+redis_sku      = "Basic"
+redis_capacity = 1
+
+# Cosmos DB - Throughput mínimo (límite: 1000 RU/s por policy en dev)
+cosmosdb_consistency_level              = "Session"
+cosmosdb_throughput                     = 400
+cosmosdb_public_network_access_enabled  = true  # Permitido en dev
+
+# APIM - Developer (sin SLA, solo dev/test)
+apim_sku            = "Developer"
+apim_publisher_name = "RutaExpress Dev Team"
+
+# Storage - Replicación local en dev (policy enforcement)
+storage_account_replication = "LRS"
+
+# Observability - Retención 30 días en dev (policy enforcement)
+log_analytics_retention_days            = 30
+application_insights_sampling_percentage = 100
+
+# ACR - Basic suficiente para dev
+acr_sku = "Basic"
+
+# IoT Hub - B1 mínimo
+iothub_sku      = "B1"
+iothub_capacity = 1
+
+# ============================================
+# CONFIGURACIÓN PRODUCCIÓN (EJEMPLO)
+# ============================================
+# Descomentar y ajustar para ambiente productivo
+
+# environment         = "prod"
+
+# # Tags obligatorios (Policy as Code)
+# tags = {
+#   Project            = "RutaExpress-TO-BE"
+#   Environment        = "Production"
+#   ManagedBy          = "Terraform"
+#   Owner              = "Platform-Team"
+#   CostCenter         = "CC-LOG-PROD"
+#   DataClassification = "Confidential"
+# }
+
+# # AKS - Prod (mínimo 3 nodos por policy SLA)
+# aks_node_count = 5
+# aks_node_size  = "Standard_D4s_v3"
+
+# # Service Bus - Premium para zonas de disponibilidad
+# servicebus_sku = "Premium"
+
+# # Redis - Premium para geo-replicación y private link
+# redis_sku      = "Premium"
+# redis_capacity = 2
+
+# # Cosmos DB - Multi-región con strong consistency
+# cosmosdb_consistency_level              = "Strong"
+# cosmosdb_throughput                     = 4000
+# cosmosdb_public_network_access_enabled  = false  # Policy enforcement
+
+# # APIM - Premium para multi-región
+# apim_sku            = "Premium"
+# apim_publisher_name = "RutaExpress Platform"
+
+# # Storage - Geo-redundante (policy enforcement)
+# storage_account_replication = "GZRS"
+
+# # Observability - Retención 90 días (compliance SOC2)
+# log_analytics_retention_days            = 90
+# application_insights_sampling_percentage = 100
+
+# # ACR - Premium para geo-replicación
+# acr_sku = "Premium"
+
+# # IoT Hub - S1 para escalabilidad
+# iothub_sku      = "S1"
+# iothub_capacity = 2
+
+# ============================================
+# CONFIGURACIÓN STAGING (EJEMPLO)
+# ============================================
+
+# environment         = "staging"
+
+# tags = {
+#   Project            = "RutaExpress-TO-BE"
+#   Environment        = "Staging"
+#   ManagedBy          = "Terraform"
+#   Owner              = "QA-Team"
+#   CostCenter         = "CC-LOG-QA"
+#   DataClassification = "Internal"
+# }
+
+# # AKS - Similar a prod pero con menos nodos
+# aks_node_count = 3
+# aks_node_size  = "Standard_D2s_v3"
+
+# # Service Bus - Standard
+# servicebus_sku = "Standard"
+
+# # Redis - Standard con HA
+# redis_sku      = "Standard"
+# redis_capacity = 2
+
+# # Cosmos DB - Throughput moderado
+# cosmosdb_consistency_level              = "Session"
+# cosmosdb_throughput                     = 1000
+# cosmosdb_public_network_access_enabled  = true
+
+# # APIM - Standard (con SLA)
+# apim_sku = "Standard"
+
+# # Storage - ZRS
+# storage_account_replication = "ZRS"
+
+# # Observability - 60 días
+# log_analytics_retention_days = 60
